@@ -45,7 +45,7 @@ Avant de lancer l'application, vous devez configurer vos secrets dans le fichier
 *   `MYSQL_PASSWORD`: Le mot de passe pour l'utilisateur de la base de données.
 *   `MYSQL_ROOT_PASSWORD`: Le mot de passe root de la base de données.
 *   `JWT_SECRET_KEY`: Une longue chaîne de caractères aléatoire pour sécuriser les sessions.
-(CMD pour generee le key : docker compose run --rm esxi-service flask generate-key)
+(CMD pour generee le key : docker compose run --rm esxi-service flask generate-key) ou python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 *   `FERNET_KEY`: La clé de chiffrement pour les mots de passe ESXi.
 
 **Important**: Le mot de passe `MYSQL_PASSWORD` doit être encodé pour l'URL dans les sections `auth-service` et `esxi-service` du `docker-compose.yml` si il contient des caractères spéciaux (ex: `@` devient `%40`, `!` devient `%21`).
