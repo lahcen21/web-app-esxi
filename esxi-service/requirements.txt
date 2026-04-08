@@ -1,0 +1,7 @@
+Flask
+Flask-SQLAlchemy
+mysql-connector-python
+pyvmomi
+cryptography
+gunicorn
+requests # Pour la communication inter-services si nécessaire

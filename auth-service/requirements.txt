@@ -1,0 +1,6 @@
+Flask
+Flask-SQLAlchemy
+mysql-connector-python
+Flask-JWT-Extended
+Werkzeug
+gunicorn

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESXi Inventory Viewer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans">
+
+    <div class="container mx-auto p-4 md:p-8">
+        <div class="flex justify-between items-center mb-6" id="header-section">
+            <h1 class="text-3xl font-bold text-gray-700">Tableau de bord ESXi</h1>
+            <div id="user-info" class="flex items-center hidden">
+                <span class="text-gray-600 mr-4">Connecté en tant que <strong id="username-display"></strong> (<span id="user-role"></span>)</span>
+                <button id="logout-button" class="bg-gray-500 hover:bg-gray-600 text-white py-2 px-4 rounded-md text-sm">
+                    Déconnexion
+                </button>
+            </div>
+        </div>
+
+        <!-- Conteneur pour les messages (flash) -->
+        <div id="message-container" class="mb-6"></div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <!-- Liste des hôtes ESXi -->
+            <div class="md:col-span-2">
+                <h2 class="text-2xl font-semibold mb-4">Hôtes ESXi configurés</h2>
+                <div class="bg-white rounded-lg shadow-md">
+                    <div id="hosts-table-container">
+                        <!-- Le tableau des hôtes sera injecté ici par JavaScript -->
+                        <p class="p-4 text-gray-500 text-center">Chargement des hôtes...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Formulaire pour ajouter un hôte (visible uniquement pour les admins) -->
+            <div id="add-host-section" class="hidden">
+                <h2 class="text-2xl font-semibold mb-4">Ajouter un nouvel hôte</h2>
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <form id="add-host-form">
+                        <div class="space-y-4">
+                            <div>
+                                <label for="name" class="block text-sm font-medium text-gray-600">Nom (convivial)</label>
+                                <input type="text" id="name" name="name" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label for="hostname" class="block text-sm font-medium text-gray-600">Adresse IP / Nom d'hôte</label>
+                                <input type="text" id="hostname" name="hostname" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label for="username" class="block text-sm font-medium text-gray-600">Utilisateur</label>
+                                <input type="text" id="username" name="username" value="root" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label for="password" class="block text-sm font-medium text-gray-600">Mot de passe</label>
+                                <input type="password" id="password" name="password" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <div class="flex items-center">
+                                <input id="insecure" name="insecure" type="checkbox" class="h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
+                                <label for="insecure" class="ml-2 block text-sm text-gray-900">Ignorer la vérification SSL</label>
+                            </div>
+                            <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                                Ajouter l'hôte
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = ''; // Nginx gère le routage, donc les chemins relatifs suffisent
+
+        // Fonction pour afficher les messages (similaire à Flask flash)
+        function displayMessage(message, type = 'error') {
+            const messageContainer = document.getElementById('message-container');
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `px-4 py-3 rounded relative mb-6 ${type === 'error' ? 'bg-red-100 border-red-400 text-red-700' : 'bg-green-100 border-green-400 text-green-700'}`;
+            alertDiv.setAttribute('role', 'alert');
+            alertDiv.innerHTML = `<strong class="font-bold">${type.charAt(0).toUpperCase() + type.slice(1)} : </strong><span class="block sm:inline">${message}</span>`;
+            messageContainer.innerHTML = ''; // Efface les messages précédents
+            messageContainer.appendChild(alertDiv);
+            setTimeout(() => alertDiv.remove(), 5000); // Supprime le message après 5 secondes
+        }
+
+        // Fonction pour vérifier l'état de connexion et le rôle
+        async function checkLoginStatus() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/auth/status`);
+                const data = await response.json();
+                const userInfoDiv = document.getElementById('user-info');
+                const addHostSection = document.getElementById('add-host-section');
+
+                if (data.logged_in) {
+                    document.getElementById('username-display').textContent = data.username;
+                    document.getElementById('user-role').textContent = data.role;
+                    userInfoDiv.classList.remove('hidden');
+                    if (data.role === 'admin') {
+                        addHostSection.classList.remove('hidden');
+                    } else {
+                        addHostSection.classList.add('hidden');
+                    }
+                    return data; // Retourne les infos utilisateur
+                } else {
+                    window.location.href = '/login'; // Redirige vers la page de connexion si non connecté
+                    return null;
+                }
+            } catch (error) {
+                console.error('Erreur lors de la vérification du statut de connexion:', error);
+                window.location.href = '/login'; // Redirige en cas d'erreur réseau ou autre
+                return null;
+            }
+        }
+
+        // Fonction pour récupérer et afficher les hôtes ESXi
+        async function fetchAndRenderHosts(userRole) {
+            const hostsTableContainer = document.getElementById('hosts-table-container');
+            hostsTableContainer.innerHTML = '<p class="p-4 text-gray-500 text-center">Chargement des hôtes...</p>';
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/esxi/hosts`);
+                if (!response.ok) {
+                    throw new Error(`Erreur HTTP: ${response.status}`);
+                }
+                const hosts = await response.json();
+
+                let tableHtml = `
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nom</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Adresse</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Utilisateur</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                `;
+
+                if (hosts.length === 0) {
+                    tableHtml += `
+                        <tr>
+                            <td colspan="4" class="px-6 py-4 text-center text-gray-500">Aucun hôte configuré.</td>
+                        </tr>
+                    `;
+                } else {
+                    hosts.forEach(host => {
+                        tableHtml += `
+                            <tr>
+                                <td class="px-6 py-4 whitespace-nowrap font-medium text-indigo-600 hover:text-indigo-900">
+                                    <a href="/esxi/${host.id}">${host.name}</a>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap font-mono">${host.hostname}</td>
+                                <td class="px-6 py-4 whitespace-nowrap">${host.username}</td>
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    ${userRole === 'admin' ? `
+                                    <button data-host-id="${host.id}" class="delete-host-btn text-red-600 hover:text-red-900">Supprimer</button>
+                                    ` : ''}
+                                </td>
+                            </tr>
+                        `;
+                    });
+                }
+                tableHtml += `</tbody></table>`;
+                hostsTableContainer.innerHTML = tableHtml;
+
+                // Attacher les écouteurs d'événements pour les boutons de suppression
+                if (userRole === 'admin') {
+                    document.querySelectorAll('.delete-host-btn').forEach(button => {
+                        button.addEventListener('click', async (e) => {
+                            const hostId = e.target.dataset.hostId;
+                            if (confirm(`Êtes-vous sûr de vouloir supprimer l'hôte (ID: ${hostId}) ?`)) {
+                                await deleteHost(hostId);
+                            }
+                        });
+                    });
+                }
+
+            } catch (error) {
+                console.error('Erreur lors du chargement des hôtes:', error);
+                hostsTableContainer.innerHTML = `<p class="p-4 text-red-500 text-center">Erreur lors du chargement des hôtes: ${error.message}</p>`;
+            }
+        }
+
+        // Fonction pour ajouter un hôte
+        document.getElementById('add-host-form').addEventListener('submit', async function(event) {
+            event.preventDefault();
+            const formData = new FormData(this);
+            const data = Object.fromEntries(formData.entries());
+            data.insecure = this.elements.insecure.checked; // Gérer la checkbox
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/esxi/hosts`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+                if (response.ok) {
+                    displayMessage(result.message || `Hôte ${data.name} ajouté avec succès.`, 'success');
+                    this.reset(); // Réinitialiser le formulaire
+                    const userStatus = await checkLoginStatus(); // Re-vérifier le statut pour le rôle
+                    if (userStatus) fetchAndRenderHosts(userStatus.role); // Recharger la liste des hôtes
+                } else {
+                    displayMessage(result.message || 'Erreur lors de l\'ajout de l\'hôte.', 'error');
+                }
+            } catch (error) {
+                console.error('Erreur lors de l\'ajout de l\'hôte:', error);
+                displayMessage('Erreur réseau lors de l\'ajout de l\'hôte.', 'error');
+            }
+        });
+
+        // Fonction pour supprimer un hôte
+        async function deleteHost(hostId) {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/esxi/hosts/${hostId}`, {
+                    method: 'DELETE'
+                });
+                const result = await response.json();
+                if (response.ok) {
+                    displayMessage(result.message || `Hôte (ID: ${hostId}) supprimé avec succès.`, 'success');
+                    const userStatus = await checkLoginStatus(); // Re-vérifier le statut pour le rôle
+                    if (userStatus) fetchAndRenderHosts(userStatus.role); // Recharger la liste des hôtes
+                } else {
+                    displayMessage(result.message || 'Erreur lors de la suppression de l\'hôte.', 'error');
+                }
+            } catch (error) {
+                console.error('Erreur lors de la suppression de l\'hôte:', error);
+                displayMessage('Erreur réseau lors de la suppression de l\'hôte.', 'error');
+            }
+        }
+
+        // Gestion de la déconnexion
+        document.getElementById('logout-button').addEventListener('click', async () => {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+                    method: 'POST'
+                });
+                if (response.ok) {
+                    window.location.href = '/login'; // Redirige vers la page de connexion
+                } else {
+                    displayMessage('Erreur lors de la déconnexion.', 'error');
+                }
+            } catch (error) {
+                console.error('Erreur réseau lors de la déconnexion:', error);
+                displayMessage('Erreur réseau lors de la déconnexion.', 'error');
+            }
+        });
+
+        // Initialisation au chargement de la page
+        document.addEventListener('DOMContentLoaded', async () => {
+            const userStatus = await checkLoginStatus();
+            if (userStatus) {
+                fetchAndRenderHosts(userStatus.role);
+            }
+        });
+    </script>
+</body>
+</html>

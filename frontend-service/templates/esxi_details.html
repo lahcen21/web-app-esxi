@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventaire ESXi</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans">
+
+    <div class="container mx-auto p-4 md:p-8">
+        <div class="flex justify-between items-center mb-6">
+            <div>
+                <a href="/" class="text-indigo-600 hover:text-indigo-800">&larr; Retour au tableau de bord</a>
+                <h1 id="page-title" class="text-3xl font-bold text-gray-700 mt-2">Chargement de l'inventaire...</h1>
+            </div>
+            <div id="user-info" class="flex items-center hidden">
+                <span class="text-gray-600 mr-4">Connecté en tant que <strong id="username-display"></strong> (<span id="user-role"></span>)</span>
+                <button id="logout-button" class="bg-gray-500 hover:bg-gray-600 text-white py-2 px-4 rounded-md text-sm">Déconnexion</button>
+            </div>
+        </div>
+
+        <!-- Conteneur pour les messages (flash) -->
+        <div id="message-container" class="mb-6"></div>
+
+        <!-- Conteneur pour le contenu de l'inventaire -->
+        <div id="inventory-content" class="space-y-8">
+            <!-- Le contenu sera injecté ici par JavaScript -->
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = '';
+        const hostId = window.location.pathname.split('/').pop();
+
+        // Fonction pour afficher les messages
+        function displayMessage(message, type = 'error') {
+            const messageContainer = document.getElementById('message-container');
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `px-4 py-3 rounded relative mb-6 ${type === 'error' ? 'bg-red-100 border-red-400 text-red-700' : 'bg-green-100 border-green-400 text-green-700'}`;
+            alertDiv.setAttribute('role', 'alert');
+            alertDiv.innerHTML = `<strong class="font-bold">${type.charAt(0).toUpperCase() + type.slice(1)} : </strong><span class="block sm:inline">${message}</span>`;
+            messageContainer.innerHTML = '';
+            messageContainer.appendChild(alertDiv);
+            setTimeout(() => alertDiv.remove(), 5000);
+        }
+
+        // Fonction pour vérifier l'état de connexion
+        async function checkLoginStatus() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/auth/status`);
+                const data = await response.json();
+                if (data.logged_in) {
+                    document.getElementById('username-display').textContent = data.username;
+                    document.getElementById('user-role').textContent = data.role;
+                    document.getElementById('user-info').classList.remove('hidden');
+                    return data;
+                } else {
+                    window.location.href = '/login';
+                    return null;
+                }
+            } catch (error) {
+                window.location.href = '/login';
+                return null;
+            }
+        }
+
+        // Fonction pour récupérer et afficher l'inventaire
+        async function fetchAndRenderInventory(userRole) {
+            const inventoryContent = document.getElementById('inventory-content');
+            inventoryContent.innerHTML = '<p class="p-4 text-gray-500 text-center">Chargement de l\'inventaire...</p>';
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/esxi/hosts/${hostId}/inventory`);
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.message || `Erreur HTTP: ${response.status}`);
+                }
+                const inventory = await response.json();
+
+                document.getElementById('page-title').innerHTML = `Inventaire : ${inventory.host.model} <span class="text-lg font-mono text-gray-500">(${inventory.host.version})</span>`;
+                document.title = `Inventaire de ${inventory.host.model}`;
+
+                let contentHtml = `
+                    <!-- Hôte -->
+                    <div class="bg-white p-6 rounded-lg shadow-md">
+                        <h2 class="text-xl font-semibold mb-4">Informations sur l'hôte</h2>
+                        <ul class="list-disc list-inside space-y-1">
+                            <li><strong>Modèle :</strong> ${inventory.host.model}</li>
+                            <li><strong>Version :</strong> ${inventory.host.version}</li>
+                            <li><strong>CPU :</strong> ${inventory.host.cpu_cores} cœurs</li>
+                            <li><strong>RAM :</strong> ${inventory.host.memory_gb} GB</li>
+                            <li><strong>Statut :</strong> <span class="font-mono px-2 py-1 text-sm rounded ${inventory.host.status === 'connected' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">${inventory.host.status}</span></li>
+                        </ul>
+                    </div>
+
+                    <!-- Datastores -->
+                    <div class="bg-white p-6 rounded-lg shadow-md">
+                        <h2 class="text-xl font-semibold mb-4">Datastores</h2>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nom</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Capacité</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Espace Libre</th></tr></thead>
+                                <tbody class="bg-white divide-y divide-gray-200">
+                                    ${inventory.datastores.map(ds => `
+                                        <tr><td class="px-6 py-4 whitespace-nowrap font-medium">${ds.name}</td><td class="px-6 py-4 whitespace-nowrap">${ds.type}</td><td class="px-6 py-4 whitespace-nowrap">${ds.capacity_gb} GB</td><td class="px-6 py-4 whitespace-nowrap">${ds.free_gb} GB</td></tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Machines Virtuelles -->
+                    <div class="bg-white p-6 rounded-lg shadow-md">
+                        <h2 class="text-xl font-semibold mb-4">Machines Virtuelles</h2>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nom VM</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Statut</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">CPU</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">RAM (MB)</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Adresse IP</th>${userRole === 'admin' ? '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>' : ''}</tr></thead>
+                                <tbody class="bg-white divide-y divide-gray-200">
+                                    ${inventory.vms.map(vm => `
+                                        <tr>
+                                            <td class="px-6 py-4 whitespace-nowrap font-medium">${vm.name}</td>
+                                            <td class="px-6 py-4 whitespace-nowrap"><span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${vm.status === 'poweredOn' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">${vm.status}</span></td>
+                                            <td class="px-6 py-4 whitespace-nowrap">${vm.cpus}</td>
+                                            <td class="px-6 py-4 whitespace-nowrap">${vm.memory_mb}</td>
+                                            <td class="px-6 py-4 whitespace-nowrap font-mono">${vm.ip}</td>
+                                            ${userRole === 'admin' ? `
+                                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                                                    <div class="inline-flex items-center space-x-1 vm-actions" data-moid="${vm.moid}" data-vm-name="${vm.name}">
+                                                        ${vm.status !== 'poweredOn' ? `<button data-action="powerOn" title="Démarrer" class="text-green-600 hover:text-green-900">&#9654;</button>` : ''}
+                                                        ${vm.status === 'poweredOn' ? `<button data-action="powerOff" title="Arrêter" class="text-red-600 hover:text-red-900">&#9724;</button><button data-action="suspend" title="Suspendre" class="text-yellow-600 hover:text-yellow-900">&#9208;</button><button data-action="reset" title="Réinitialiser" class="text-blue-600 hover:text-blue-900">&#8635;</button>` : ''}
+                                                        ${vm.status === 'poweredOff' ? `<button data-action="delete" title="Supprimer" class="text-gray-500 hover:text-red-900 ml-2">&#128465;</button>` : ''}
+                                                    </div>
+                                                </td>
+                                            ` : ''}
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+                inventoryContent.innerHTML = contentHtml;
+
+                // Attacher les écouteurs d'événements pour les actions sur les VMs
+                if (userRole === 'admin') {
+                    document.querySelectorAll('.vm-actions button').forEach(button => {
+                        button.addEventListener('click', async (e) => {
+                            const action = e.target.dataset.action;
+                            const moid = e.target.closest('.vm-actions').dataset.moid;
+                            const vmName = e.target.closest('.vm-actions').dataset.vmName;
+                            if (action === 'delete' && !confirm(`Êtes-vous sûr de vouloir supprimer définitivement la VM '${vmName}' ? Cette action est irréversible.`)) {
+                                return;
+                            }
+                            await manageVm(moid, action);
+                        });
+                    });
+                }
+
+            } catch (error) {
+                console.error('Erreur lors du chargement de l\'inventaire:', error);
+                inventoryContent.innerHTML = `<p class="p-4 text-red-500 text-center">Erreur lors du chargement de l'inventaire: ${error.message}</p>`;
+            }
+        }
+
+        // Fonction pour gérer les actions sur les VMs
+        async function manageVm(vmMoid, action) {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/esxi/hosts/${hostId}/vms/manage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ vm_moid: vmMoid, action: action })
+                });
+                const result = await response.json();
+                if (response.ok) {
+                    displayMessage(result.message, 'success');
+                    setTimeout(async () => {
+                        const userStatus = await checkLoginStatus();
+                        if (userStatus) fetchAndRenderInventory(userStatus.role);
+                    }, 1000); // Attendre une seconde pour que l'ESXi mette à jour l'état
+                } else {
+                    displayMessage(result.message, 'error');
+                }
+            } catch (error) {
+                displayMessage('Erreur réseau lors de l\'action sur la VM.', 'error');
+            }
+        }
+
+        // Gestion de la déconnexion
+        document.getElementById('logout-button').addEventListener('click', async () => {
+            await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
+            window.location.href = '/login';
+        });
+
+        // Initialisation au chargement de la page
+        document.addEventListener('DOMContentLoaded', async () => {
+            const userStatus = await checkLoginStatus();
+            if (userStatus) {
+                fetchAndRenderInventory(userStatus.role);
+            }
+        });
+    </script>
+</body>
+</html>

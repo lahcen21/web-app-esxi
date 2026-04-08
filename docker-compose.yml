@@ -1,0 +1,53 @@
+services:
+  # 4. Passerelle API (point d'entrée)
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "5000:80" # On expose le port 5000 de notre machine vers le port 80 de Nginx
+    depends_on:
+      - frontend-service
+      - auth-service
+      - esxi-service
+    restart: always
+
+  # 3. Service Frontend (ce que l'utilisateur voit)
+  frontend-service:
+    build: ./frontend-service
+    container_name: frontend-service
+    restart: always
+
+  # 1. Service d'Authentification
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    environment:
+      - DATABASE_URL=mysql+mysqlconnector://esxi_user:MyStr0ngDbUserP%40ss%21@db/esxi_app_db
+      - JWT_SECRET_KEY=7e1aab3727ca5ee77500ba4d90e05e1d59d0aea8575d1d84cb1774314ce21734
+    depends_on:
+      - db
+    restart: always
+
+  # 2. Service de gestion ESXi
+  esxi-service:
+    build: ./esxi-service
+    container_name: esxi-service
+    environment:
+      - DATABASE_URL=mysql+mysqlconnector://esxi_user:MyStr0ngDbUserP%40ss%21@db/esxi_app_db
+      - FERNET_KEY=Y0fyf46pIFJN6I2HQgEO3MwaHXzpMPEQ0wJaNBNb95o=
+    depends_on:
+      - db
+    restart: always
+
+  # Base de données (inchangée)
+  db:
+    image: mysql:8.0
+    container_name: esxi-app-db
+    restart: always
+    environment:
+      MYSQL_DATABASE: esxi_app_db
+      MYSQL_USER: esxi_user
+      MYSQL_PASSWORD: MyStr0ngDbUserP@ss! # Changez ce mot de passe
+      MYSQL_ROOT_PASSWORD: SuperS3cretR00tP@ss! # Changez ce mot de passe
+    ports:
+      - "3306:3306"
